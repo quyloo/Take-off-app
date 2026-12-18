@@ -441,14 +441,16 @@
       else if (sc === "precip") { LUT = LUTS.rain; vmax = RATE_MAX; }
       else if (sc === "loading") { LUT = LUTS.loading; vmax = 1; }
       else { LUT = LUTS.snow; vmax = RATE_MAX; }
-      var mult = fl.vmax ? (vmax / fl.vmax) : (sc === "snow" ? 1.2 : 1); // cm/step: 1 cm ~ 1.2 on the ramp scale
+      var lo = fl.vmin > 0 && fl.vmax > fl.vmin ? fl.vmin : 0; // optional floor: stretch the ramp over [vmin, vmax]
+      var mult = fl.vmax ? (vmax / (fl.vmax - lo)) : (sc === "snow" ? 1.2 : 1); // cm/step: 1 cm ~ 1.2 on the ramp scale
       for (y = 0; y < oh; y++) {
         var gy = clamp((y + 0.5) / oh * (fl.ny - 1), 0, fl.ny - 1.0001), j = gy | 0, fy = gy - j;
         for (x = 0; x < ow; x++, o += 4) {
           var gx = clamp((x + 0.5) / ow * (fl.nx - 1), 0, fl.nx - 1.0001), i = gx | 0, fx = gx - i, q = j * fl.nx + i;
           var v = (vals[q] * (1 - fx) + vals[q + 1] * fx) * (1 - fy) + (vals[q + fl.nx] * (1 - fx) + vals[q + fl.nx + 1] * fx) * fy;
-          v *= mult;
           var thr = sc === "loading" ? 0.05 : 0.1;
+          if (lo) { if (!(v >= 0.25)) continue; v = Math.max(thr, (v - lo) * mult); }
+          else v *= mult;
           if (!(v >= thr)) continue;
           var k = lutIndex(v, vmax) * 4;
           d[o] = LUT[k]; d[o + 1] = LUT[k + 1]; d[o + 2] = LUT[k + 2]; d[o + 3] = LUT[k + 3];

@@ -144,6 +144,42 @@
     const res = Oro.accumulate(P, stepsBetween(S.D.now, S.D.now + win * 3600e3));
     return (ACC[key] = res);
   }
+  // The linear terrain model alone gives the summit 2 to 3 times the model blend. Calibrate it:
+  // anchor the summit to the blend, and pick how strongly snow varies from place to place
+  // (exponent beta) so the valley sites land near their own elevation blends.
+  //   calibrated(x) = blendSummit * (raw(x) / raw(summit)) ^ beta
+  function calTotal(win) {
+    const key = "cal:" + S.D.now + ":" + win;
+    if (ACC[key]) return ACC[key];
+    const D = S.D, P = prep(), res = stormTotal(win), raw = res.snow, SI = Models.SITES, t1 = D.now + win * 3600e3;
+    const pv = s => Oro.pointValue(P, raw, s.lat, s.lon);
+    const fS = pv(SI.summit), bS = D.bl ? sumWin(D.bl.hours, "snowCm", D.now, t1) : null;
+    let beta = calBeta();
+    const out = new Float32Array(raw.length);
+    if (fS > 0.05 && isNum(bS)) {
+      for (let i = 0; i < raw.length; i++) out[i] = raw[i] > 0 ? bS * Math.pow(raw[i] / fS, beta) : 0;
+    } else out.set(raw);
+    return (ACC[key] = { snow: out, raw, beta, modes: res.modes, rawSummit: fS, blendSummit: bS });
+  }
+  // fitted once per data load on the 72 h window, then used for every map
+  function calBeta() {
+    const key = "beta:" + S.D.now;
+    if (ACC[key] != null) return ACC[key];
+    const D = S.D, P = prep(), raw = stormTotal(72).snow, SI = Models.SITES, t1 = D.now + 72 * 3600e3;
+    const pv = s => Oro.pointValue(P, raw, s.lat, s.lon);
+    const fS = pv(SI.summit), bS = D.bl ? sumWin(D.bl.hours, "snowCm", D.now, t1) : null;
+    let num = 0, den = 0;
+    for (const id of ["hermit", "pinkham", "crawford"]) {
+      const bl = D.base[id]; if (!bl || !(fS > 0.05) || !(bS > 0.05)) continue;
+      const b = sumWin(bl.hours, "snowCm", D.now, t1), f = pv(SI[id]);
+      if (!(b > 0.05) || !(f > 0.05)) continue;
+      const x = Math.log(f / fS), y = Math.log(b / bS);
+      num += x * y; den += x * x;
+    }
+    // keep at least some terrain signal: a fit near 0 would erase the mountain effect altogether
+    const beta = den > 0.01 ? Math.min(1, Math.max(0.35, num / den)) : 0.5;
+    return (ACC[key] = beta);
+  }
   function lvAt(t) {
     const H = S.D.bl ? S.D.bl.hours : [];
     let best = null, bd = Infinity;
@@ -271,19 +307,21 @@
       });
       m.setMarkers(markerList());
     }
-    const res = stormTotal(S.nowWin);
+    const res = calTotal(S.nowWin);
     const vals = res.snow;
-    let mx = 0; for (let i = 0; i < vals.length; i++) if (vals[i] > mx) mx = vals[i];
-    const vmax = Math.max(2.54, mx);
-    m.setField(Object.assign(overlayBox(), { values: vals, scale: "snow", vmax }));
+    // stretch the colours over the field's own range so the terrain pattern shows
+    const sorted = Float32Array.from(vals).filter(v => v > 0.25).sort();
+    const q = f => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(f * sorted.length))] : 0);
+    const vmax = Math.max(2.54, q(0.995), res.blendSummit || 0), lo = q(0.02);
+    const vmin = lo > 1.27 && vmax - lo > 1.27 ? Math.floor(U.cmToIn(lo) * 2) / 2 * 2.54 : 0;
+    m.setField(Object.assign(overlayBox(), { values: vals, scale: "snow", vmax, vmin }));
     $("nowLegend").innerHTML = `<div style="font-weight:600;margin-bottom:4px">Snow, next ${esc(WINS.find(w => w[0] === S.nowWin)[1])}</div>
       <div style="height:10px;border-radius:5px;background:linear-gradient(90deg,#cfe8ff,#4f8fe0,#3346b5,#7a2fb8)"></div>
-      <div style="display:flex;justify-content:space-between"><span>trace</span><span>${fmtIn(vmax)}</span></div>`;
+      <div style="display:flex;justify-content:space-between"><span>${vmin ? fmtIn(vmin) + " or less" : "trace"}</span><span>${fmtIn(vmax)}</span></div>`;
     const P = prep(), pv = (lat, lon) => Oro.pointValue(P, vals, lat, lon);
     const S0 = Models.SITES, sm = pv(S0.summit.lat, S0.summit.lon), pk = pv(S0.pinkham.lat, S0.pinkham.lon), cr = pv(S0.crawford.lat, S0.crawford.lon);
-    const blendS = sumWin(D.bl.hours, "snowCm", D.now, D.now + S.nowWin * 3600e3);
-    $("nowMapNote").textContent = "Mountain model: summit " + fmtIn(sm) + ", Pinkham Notch " + fmtIn(pk) + ", Crawford Notch " + fmtIn(cr) +
-      ". The model blend alone gives " + fmtIn(blendS) + " at the summit. Wind direction and stability decide which slopes get the most.";
+    $("nowMapNote").textContent = "Summit " + fmtIn(sm) + ", Pinkham Notch " + fmtIn(pk) + ", Crawford Notch " + fmtIn(cr) +
+      ". The summit matches the model blend; the terrain model spreads it by slope, height and exposure to the wind.";
     const mode = res.modes.filter(x => x !== "dry").length;
     $("nowMapLede").textContent = mode ? "Forecast snowfall over the White Mountains at 500 m detail. The models' snow is redistributed by a model of air rising over the terrain." : "No precipitation in the blend for this window.";
   }
@@ -473,7 +511,7 @@
       let sum = 0, n = 0;
       for (let k = 0; k < nx * ny; k++) { const v = pr[base + k]; if (isNum(v)) { sum += v; n++; } }
       const mean = n ? sum / n / step : 0;
-      const L = GEO.local, out = new Float32Array(L.nx * L.ny);
+      const L = GEO.local, out = new Float32Array(L.nx * L.ny), beta = calBeta();
       if (h && h.lv && mean >= 0.05) {
         const p = Oro.params(h.lv), ds = Oro.downscale(P, mean, p);
         for (let j = 0; j < L.ny; j++) {
@@ -485,7 +523,7 @@
             const q = base + j0 * nx + i0;
             const a = pr[q], b = pr[q + 1], c = pr[q + nx], d = pr[q + nx + 1];
             const pg = isNum(a) && isNum(b) && isNum(c) && isNum(d) ? ((a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty) / step : mean;
-            out[j * L.nx + ii] = Math.max(0, pg) * ds.field[j * L.nx + ii] / mean;
+            out[j * L.nx + ii] = Math.max(0, pg) * Math.pow(ds.field[j * L.nx + ii] / mean, beta);
           }
         }
       }
@@ -708,7 +746,7 @@
     })), { yaxis: { title: { text: "inches", font: { size: 12 } }, rangemode: "tozero" }, showlegend: false, margin: { l: 44, r: 12, t: 8, b: 30 } });
   }
   function renderElev() {
-    const D = S.D, res = stormTotal(72), P = prep();
+    const D = S.D, res = calTotal(72), P = prep();
     const sites = [["summit", "Summit", 6288], ["hermit", "Hermit Lake", 3870], ["pinkham", "Pinkham Notch", 2030], ["crawford", "Crawford Notch", 1900]];
     const rows = sites.map(([id, name, ft]) => {
       const bl = id === "summit" ? D.bl : D.base[id];
@@ -716,8 +754,8 @@
       const v = w => (bl ? fmtIn(sumWin(bl.hours, "snowCm", D.now, D.now + w * 3600e3)) : "–");
       return `<tr><td>${name}<br><span class="muted">${ft.toLocaleString()} ft</span></td><td>${v(24)}</td><td>${v(72)}</td><td>${v(168)}</td><td>${fmtIn(oro)}</td></tr>`;
     });
-    $("elevTable").innerHTML = `<div class="scroll"><table class="tstack"><thead><tr><th>Place</th><th>24 h</th><th>3 days</th><th>7 days</th><th>Terrain model, 3 days</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>
-      <p class="note">The first three columns blend the models at each spot's elevation. The last runs the summit blend through the terrain model, which spreads it by slope and exposure.</p>`;
+    $("elevTable").innerHTML = `<div class="scroll"><table class="tstack"><thead><tr><th>Place</th><th>24 h</th><th>3 days</th><th>7 days</th><th>Mountain map, 3 days</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>
+      <p class="note">The first three columns blend the models at each spot\'s elevation. The last is the mountain map: the summit blend spread over the terrain, calibrated so the summit matches and the valleys land near their own forecasts.</p>`;
   }
   function renderObsSnow() {
     const C = S.cond, c = C.cur, now = new Date(S.D.now);
@@ -855,7 +893,7 @@
   function renderAbout() {
     $("method").innerHTML = `<h3>Three scales of weather</h3>
       <p><b>The storm.</b> A grid of the GFS model over New England shows where precipitation, warm and cold air and the low-pressure center are, frame by frame. The dashed line is 0°C about 5,000 ft up: snow north and west of it, mixed or rain south and east.</p>
-      <p><b>The range.</b> The Presidentials rise 1,300 m above the valleys. Air forced up the windward side cools, condenses and drops extra snow; the lee side dries out. The page runs a linear model of mountain precipitation (Smith and Barstad, 2004) on 500 m terrain: it takes the wind, how stable the air is and how moist, and computes where air rises and how fast it rains out. Weather models already see a blurred mountain, so the page compares fine and blurred terrain and only adds the difference. When the air is too stable to climb (Froude number under 1), the flow goes around and through the notches instead, which the airflow card and the animated streaks show.</p>
+      <p><b>The range.</b> The Presidentials rise 1,300 m above the valleys. Air forced up the windward side cools, condenses and drops extra snow; the lee side dries out. The page runs a linear model of mountain precipitation (Smith and Barstad, 2004) on 500 m terrain: it takes the wind, how stable the air is and how moist, and computes where air rises and how fast it rains out. Weather models already see a blurred mountain, so the page compares fine and blurred terrain and only adds the difference. On its own this linear model gives the summit two to three times what the weather models do, so the map is calibrated: its summit is pinned to the model blend, and how sharply snow varies across the range is fitted so Hermit Lake, Pinkham and Crawford Notch land near their own forecasts. When the air is too stable to climb (Froude number under 1), the flow goes around and through the notches instead, which the airflow card and the animated streaks show.</p>
       <p><b>The ravine.</b> The 5 m lidar maps of Tuckerman, Huntington and the Gulf of Slides show where wind-blown snow settles, for past wind events and those the forecast brings.</p>
       <h4>The blend</h4>
       <p>Six models are scored against the summit readings of the last two days. Each gets a weight from its temperature error, its bias is removed, and its wind is scaled by how much harder the summit actually blew. High-resolution models get more say for precipitation in the first two days. Snow comes from the liquid amount with a snow-to-liquid ratio that depends on temperature and is cut by strong wind, which packs and breaks flakes.</p>
