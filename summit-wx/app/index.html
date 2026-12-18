@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presidential Range Snow, Storm and Avalanche</title>
+<meta name="claude:search" content="A mountain weather and avalanche-support dashboard for Mount Washington and the Presidential Range in New Hampshire. It blends several weather models, shows animated storm maps with snow, rain and wind moving over the White Mountains, models how the range boosts or shadows snowfall, and maps wind loading in Tuckerman, Huntington and Gulf of Slides. Like a backcountry snow forecast, storm tracker and avalanche bulletin in one page.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["menu-bar", "notifications"]}</script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow@5.1.0/index.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow@5.1.0/600.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow-condensed@5.1.0/700.min.css">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#f3f6f9,#0b121c);--panel:light-dark(#fff,#111a26);--ink:light-dark(#0f1b2b,#e6edf5);--mute:light-dark(#566475,#97a6b8);
+  --line:light-dark(#dbe2ea,#223044);--acc:light-dark(#1d5fd1,#7cb0ff);--warn:light-dark(#c2410c,#ff9a5a);--ok:light-dark(#15803d,#6fd58f);
+  --band:#0f1b2b;--bandInk:#eef3f9;--bandMute:#9fb2c8;--bandLine:#263a52;--snow:#cfe6ff;
+  --cond:"Barlow Condensed","Arial Narrow",sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+a{color:var(--acc)}
+button{font:inherit;font-size:15px;min-height:40px;padding:6px 14px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+select,input{font:inherit;font-size:16px}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+
+/* band */
+#band{background:var(--band);color:var(--bandInk)}
+#band .top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;padding-top:14px;font-size:14px;color:var(--bandMute)}
+#band .top b{color:var(--bandInk);font-weight:600}
+#status{display:inline-flex;gap:8px;align-items:center}
+#status .dot{flex:none;width:8px;height:8px;border-radius:50%;background:#94a3b8}
+#status.live .dot{background:#4ade80}
+#status button{min-height:32px;padding:2px 10px;font-size:14px;background:transparent;color:var(--bandInk);border-color:var(--bandLine)}
+#verdict{font:700 clamp(30px,4.6vw,50px)/1.05 var(--cond);margin:14px 0 6px;letter-spacing:.1px;max-width:22ch}
+#verdictSub{color:var(--bandMute);margin:0 0 18px;max-width:70ch;font-size:16px}
+#figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-top:1px solid var(--bandLine)}
+@media(max-width:900px){#figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fig{padding:12px 16px 14px 0;border-bottom:1px solid var(--bandLine)}
+.fig+.fig{padding-left:16px;border-left:1px solid var(--bandLine)}
+@media(max-width:900px){.fig:nth-child(3){padding-left:0;border-left:0}}
+.fig .k{font-size:14px;color:var(--bandMute)}
+.fig .v{font:700 40px/1.05 var(--cond);margin:2px 0}
+.fig .v small{font:600 20px var(--cond);color:var(--bandMute)}
+.fig .s{font-size:14px;color:var(--bandMute)}
+.danger{display:inline-block;font:700 15px/1 Barlow,sans-serif;padding:6px 10px;border-radius:6px;vertical-align:middle}
+nav#tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;margin-top:4px}
+nav#tabs::-webkit-scrollbar{display:none}
+nav#tabs a{flex:none;color:var(--bandMute);text-decoration:none;padding:12px 14px 11px;font-weight:600;border-bottom:3px solid transparent;font-size:15px}
+nav#tabs a[aria-current=page]{color:var(--bandInk);border-bottom-color:var(--snow)}
+@media(min-width:901px){#tabbar{position:sticky;top:0;z-index:20;background:var(--band)}}
+
+/* layout */
+main{padding:22px 0 60px}
+section.view{display:none}section.view.on{display:block}
+.grid2{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:22px;align-items:start}
+@media(max-width:960px){.grid2{grid-template-columns:minmax(0,1fr)}}
+h2{font:700 30px/1.1 var(--cond);margin:0 0 6px}
+h3{font:700 21px/1.15 var(--cond);margin:0 0 6px;letter-spacing:.2px}
+.lede{color:var(--mute);margin:0 0 14px;max-width:72ch}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.stack>*+*{margin-top:18px}
+.note{font-size:14px;color:var(--mute)}
+.muted{color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{min-height:36px;padding:4px 12px;font-size:14px}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:15px}
+.kv:first-of-type{border-top:0}
+.kv b{font-weight:600;text-align:right}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:5px;background:color-mix(in srgb,var(--acc) 14%,transparent);color:var(--acc)}
+.tag.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.big{font:700 44px/1 var(--cond)}
+.mapbox{position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--panel)}
+.mapbox .map{height:min(68vh,640px)}
+@media(max-width:700px){.mapbox .map{height:92vw;min-height:320px}}
+.maphead{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.readout{position:absolute;left:10px;bottom:10px;background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:14px;pointer-events:none;max-width:70%}
+.legend{position:absolute;right:10px;top:10px;background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;max-width:240px}
+.timebar{display:flex;gap:10px;align-items:center;margin-top:10px}
+.timebar input[type=range]{flex:1;accent-color:var(--acc);height:32px}
+.timebar .when{font-weight:600;min-width:13ch;text-align:right;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:right;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{color:var(--mute);font-weight:600;font-size:14px}
+tr.stale td{color:var(--mute)}
+.daybar{display:inline-block;height:8px;border-radius:4px;background:var(--acc);vertical-align:middle;margin-left:6px}
+.chart{height:300px}
+.chart.tall{height:380px}
+.bars{display:grid;gap:8px}
+.bar{display:grid;grid-template-columns:5.5em minmax(0,1fr) 4.2em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:14px;border-radius:7px;background:var(--acc)}
+.bar span:last-child{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.regime{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;align-items:start}
+.prose p{margin:0 0 10px;max-width:72ch}
+.prose h4{margin:14px 0 6px;font:700 18px var(--cond)}
+details>summary{cursor:pointer;color:var(--acc);font-weight:600;min-height:32px;display:flex;align-items:center}
+.brief{position:relative}
+.brief .head{font:700 24px/1.15 var(--cond);margin:0 0 6px}
+.brief ol{margin:8px 0 0;padding-left:20px}
+.brief li{margin:4px 0}
+.dangerScale{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin:8px 0}
+.dangerScale div{padding:6px 4px;font-size:13px;font-weight:600;text-align:center;border-radius:4px;opacity:.35}
+.dangerScale div.cur{opacity:1;outline:3px solid var(--ink);outline-offset:1px}
+.empty{color:var(--mute);padding:10px 0}
+#install{display:none}
+@media(max-width:700px){.legend{position:static;max-width:none;border:0;border-top:1px solid var(--line);border-radius:0;background:var(--panel)}.fig .v{font-size:32px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.tstack thead{display:none}.tstack tr{display:grid;padding-block:10px}.tstack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.tstack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.tstack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.tstack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header id="band">
+  <div class="wrap">
+    <div class="top">
+      <span><b>Presidential Range</b> · Mount Washington, 6,288 ft</span>
+      <span id="status"><span class="dot"></span><span id="statusText">Loading saved data…</span></span>
+    </div>
+    <h1 id="verdict">Reading the mountain…</h1>
+    <p id="verdictSub">Blending weather models, summit observations and the avalanche center's bulletin.</p>
+    <div id="figs">
+      <div class="fig" id="fNow"><div class="k">Summit now</div><div class="v">–</div><div class="s">&nbsp;</div></div>
+      <div class="fig" id="fSnow"><div class="k">Summit snow, next 72 h</div><div class="v">–</div><div class="s">&nbsp;</div></div>
+      <div class="fig" id="fWind"><div class="k">Summit wind, next 24 h</div><div class="v">–</div><div class="s">&nbsp;</div></div>
+      <div class="fig" id="fAv"><div class="k">Avalanche danger</div><div class="v">–</div><div class="s">&nbsp;</div></div>
+    </div>
+  </div>
+  <div id="tabbar"><div class="wrap">
+    <nav id="tabs" aria-label="Sections">
+      <a href="#now">Now</a><a href="#storm">Storm map</a><a href="#snow">Snow forecast</a><a href="#avalanche">Avalanche</a><a href="#forecasts">Forecasts</a><a href="#stations">Stations</a><a href="#about">About</a>
+    </nav>
+  </div></div>
+</header>
+
+<main class="wrap">
+
+<section class="view" id="v-now">
+  <div class="grid2">
+    <div class="stack">
+      <div>
+        <div class="maphead">
+          <div><h2 id="nowMapTitle">Where the snow piles up</h2><p class="lede" id="nowMapLede">Forecast snowfall over the White Mountains, downscaled to 500 m with a mountain-airflow model.</p></div>
+          <div class="seg" id="nowWin"></div>
+        </div>
+        <div class="mapbox"><div class="map" id="nowMap"></div><div class="readout" id="nowRead" hidden></div><div class="legend" id="nowLegend"></div></div>
+        <p class="note" id="nowMapNote"></p>
+      </div>
+      <div class="card">
+        <h3>Next 7 days by elevation</h3>
+        <div class="scroll"><table id="week"></table></div>
+        <p class="note">Hermit Lake, Pinkham and Crawford columns are snowfall. Snow is a blend of models with snow-to-liquid ratio from the air temperature. Summit wind is the model wind at summit level, corrected against the last two days at the summit.</p>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card brief" id="brief"></div>
+      <div class="card" id="avCard"></div>
+      <div class="card" id="alertCard" hidden></div>
+      <div class="card" id="install"></div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="v-storm">
+  <div class="maphead">
+    <div><h2>How the storm moves in</h2><p class="lede">Model precipitation, wind and pressure. Switch to the White Mountains to see how the range bends the flow and where it squeezes out extra snow.</p></div>
+    <div class="row"><div class="seg" id="stormScale"></div><div class="seg" id="stormLayer"></div></div>
+  </div>
+  <div class="grid2">
+    <div>
+      <div class="mapbox"><div class="map" id="stormMap"></div><div class="readout" id="stormRead" hidden></div><div class="legend" id="stormLegend"></div></div>
+      <div class="timebar"><button id="play" aria-label="Play">Play</button><input type="range" id="scrub" min="0" max="0" value="0" aria-label="Forecast time"><span class="when" id="when">–</span></div>
+    </div>
+    <div class="stack">
+      <div class="card" id="regimeCard"></div>
+      <div class="card"><h3>Mountain effect over time</h3><div class="chart" id="regimeChart"></div><p class="note">Froude number: wind speed against how hard the stable air resists climbing a 1,300 m range. Under 1 the air can't get over and flows around and through the notches; above 1 it rides over the top.</p></div>
+      <div class="card" id="trackCard"></div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="v-snow">
+  <h2>Snow forecast</h2>
+  <p class="lede" id="snowLede"></p>
+  <div class="grid2">
+    <div class="stack">
+      <div class="card"><h3>Summit snowfall, each model</h3><div class="chart tall" id="cumChart"></div><p class="note">Running total from now. Thick line: the blend used everywhere on this page, weighted toward the models that did best at the summit over the last two days and toward short-range models early on.</p></div>
+      <div class="card"><h3>Hour by hour at the summit</h3><div class="chart tall" id="hourChart"></div></div>
+    </div>
+    <div class="stack">
+      <div class="card"><h3>How sure? 82 ensemble runs</h3><div class="row seg" id="ensWin"></div><div id="ensBars" class="bars" style="margin-top:12px"></div><div class="chart" id="ensChart"></div></div>
+      <div class="card"><h3>By elevation</h3><div id="elevTable"></div></div>
+      <div class="card"><h3>Observed at the summit</h3><div id="obsSnow"></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="v-avalanche">
+  <h2>Avalanche</h2>
+  <div class="grid2" style="margin-bottom:22px">
+    <div class="card" id="mwacFull"></div>
+    <div class="stack"><div class="card" id="loadSummary"></div></div>
+  </div>
+  <div id="ravines"></div>
+</section>
+
+<section class="view" id="v-forecasts">
+  <h2>What the forecasters say</h2>
+  <p class="lede">The human forecasts, in full. These come first: models feed them, they don't replace them.</p>
+  <div class="grid2">
+    <div class="stack"><div class="card prose" id="hsf"></div><div class="card prose" id="afd"></div></div>
+    <div class="stack"><div class="card" id="nwsPoint"></div></div>
+  </div>
+</section>
+
+<section class="view" id="v-stations">
+  <h2>Stations</h2>
+  <div class="grid2">
+    <div class="stack">
+      <div class="card"><h3>Summit, last 3 days</h3><div class="chart" id="obsChart"></div></div>
+      <div class="card"><h3>Mount Washington mesonet</h3><div class="scroll" id="mesTable"></div></div>
+      <div class="card"><h3>Valley and regional airports</h3><div class="scroll" id="iemTable"></div></div>
+    </div>
+    <div class="stack">
+      <div class="card" id="summitObs"></div>
+      <div class="card"><h3>Model report card</h3><p class="note">How each model did at the summit over the last two days, and the weight it gets in the blend.</p><div class="scroll" id="report"></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="v-about">
+  <h2>How this works</h2>
+  <div class="grid2">
+    <div class="card prose" id="method"></div>
+    <div class="stack"><div class="card" id="sources"></div></div>
+  </div>
+</section>
+
+</main>
+
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="terrain.js"></script>
+<script src="core.js"></script>
+<script src="conditions.js"></script>
+<script src="snapshot.js"></script>
+<script src="cond_snapshot.js"></script>
+<script src="geo.js"></script>
+<script src="oro.js"></script>
+<script src="models.js"></script>
+<script src="sources.js"></script>
+<script src="stormmap.js"></script>
+<script src="ravines.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

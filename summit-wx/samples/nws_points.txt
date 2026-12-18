@@ -1,0 +1,30 @@
+{
+    "id": "https://api.weather.gov/points/44.2706,-71.3033",
+    "type": "Feature",
+    "geometry": {
+        "type": "Point",
+        "coordinates": [
+            -71.3033,
+            44.2706
+        ]
+    },
+    "properties": {
+        "@id": "https://api.weather.gov/points/44.2706,-71.3033",
+        "@type": "wx:Point",
+        "cwa": "GYX",
+        "type": "land",
+        "forecastOffice": "https://api.weather.gov/offices/GYX",
+        "gridId": "GYX",
+        "gridX": 33,
+        "gridY": 80,
+        "forecast": "https://api.weather.gov/gridpoints/GYX/33,80/forecast",
+        "forecastHourly": "https://api.weather.gov/gridpoints/GYX/33,80/forecast/hourly",
+        "forecastGridData": "https://api.weather.gov/gridpoints/GYX/33,80",
+        "observationStations": "https://api.weather.gov/gridpoints/GYX/33,80/stations",
+        "forecastZone": "https://api.weather.gov/zones/forecast/NHZ002",
+        "county": "https://api.weather.gov/zones/county/NHC007",
+        "fireWeatherZone": "https://api.weather.gov/zones/fire/NHZ021",
+        "timeZone": "America/New_York",
+        "radarStation": "KGYX"
+    }
+}

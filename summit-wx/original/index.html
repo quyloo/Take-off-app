@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presidential Ravines Wind Loading</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="terrain.js"></script>
+<script src="snapshot.js"></script>
+<script src="core.js"></script>
+<script src="conditions.js"></script>
+<script src="cond_snapshot.js"></script>
+<style>
+  :root { --bg:#f6f5f2; --panel:#fff; --ink:#1c1c1c; --mute:#6b6b6b; --line:#e3e1dc; --acc:#1f3a5f; --red:#dc2626; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151515; --panel:#1f1f1f; --ink:#ececec; --mute:#a0a0a0; --line:#333; --acc:#8fb3e0; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; padding:12px 16px; border-bottom:1px solid var(--line); background:var(--panel); }
+  h1 { font-size:17px; margin:0; font-weight:650; }
+  .status { font-size:12.5px; padding:4px 10px; border-radius:99px; background:var(--bg); border:1px solid var(--line); color:var(--mute); }
+  .status.live { color:#166534; border-color:#86efac; background:#f0fdf4; }
+  @media (prefers-color-scheme: dark) { .status.live { color:#86efac; background:#14281b; border-color:#2f5d3e; } }
+  .status button { margin-left:6px; }
+  main { display:grid; grid-template-columns: 360px 1fr; min-height: calc(100vh - 56px); }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } #view { height: 70vh; } }
+  aside { padding:12px 14px; border-right:1px solid var(--line); background:var(--panel); overflow:auto; max-height: calc(100vh - 56px); }
+  @media (max-width: 900px) { aside { max-height:none; border-right:0; } }
+  .sec { margin-bottom:16px; }
+  .sec h2 { font-size:11.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); margin:0 0 6px; font-weight:600; }
+  .seg { display:flex; flex-wrap:wrap; gap:4px; }
+  button { font:inherit; font-size:13px; padding:5px 10px; border:1px solid var(--line); background:var(--panel); color:var(--ink); border-radius:6px; cursor:pointer; }
+  button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
+  @media (prefers-color-scheme: dark) { button.on { color:#111; } }
+  input[type=datetime-local] { font:inherit; font-size:12px; padding:3px; border:1px solid var(--line); border-radius:5px; background:var(--panel); color:var(--ink); width:100%; }
+  .row { display:flex; gap:6px; align-items:center; margin-top:6px; }
+  label.ck { display:flex; gap:6px; align-items:center; font-size:13px; margin-top:6px; cursor:pointer; }
+  details summary { cursor:pointer; color:var(--mute); font-size:12.5px; margin-top:8px; }
+  .ev { display:grid; grid-template-columns: 18px 14px 1fr; gap:6px; align-items:start; padding:7px 0; border-top:1px solid var(--line); font-size:13px; }
+  .chip { width:14px; height:14px; border-radius:3px; margin-top:2px; }
+  .ev .sub { color:var(--mute); font-size:12px; }
+  .empty { color:var(--mute); font-size:13px; padding:8px 0; }
+  #right { display:flex; flex-direction:column; height: calc(100vh - 56px); min-width:0; }
+  @media (max-width: 900px) { #right { height:auto; } }
+  #cond { padding:10px 12px 8px; border-bottom:1px solid var(--line); background:var(--bg); }
+  .cards { display:grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap:8px; }
+  @media (max-width: 1200px) { .cards { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+  @media (max-width: 560px) { .cards { grid-template-columns: 1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:12.5px; min-width:0; }
+  .card h3 { margin:0 0 4px; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); font-weight:600; display:flex; justify-content:space-between; gap:6px; }
+  .card h3 span { text-transform:none; letter-spacing:0; font-weight:400; }
+  .big { font-size:21px; font-weight:650; line-height:1.15; }
+  .big small { font-size:13px; font-weight:500; color:var(--mute); }
+  .kv { display:flex; justify-content:space-between; gap:8px; } .kv b { font-weight:600; }
+  .wxline { margin-top:3px; color:var(--ink); }
+  .bars { display:flex; align-items:flex-end; gap:3px; height:34px; margin-top:6px; }
+  .bars div { flex:1; background:#60a5fa; border-radius:2px 2px 0 0; min-height:1px; position:relative; }
+  .barlbl { display:flex; gap:3px; font-size:10px; color:var(--mute); } .barlbl span { flex:1; text-align:center; }
+  #condMore summary { font-size:12.5px; color:var(--mute); cursor:pointer; margin-top:8px; }
+  #condMore .inner { display:grid; grid-template-columns: 1.2fr 1fr; gap:12px; margin-top:8px; }
+  @media (max-width: 1100px) { #condMore .inner { grid-template-columns: 1fr; } }
+  table.st { width:100%; border-collapse:collapse; font-size:12px; }
+  table.st th, table.st td { text-align:right; padding:3px 5px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  table.st th:first-child, table.st td:first-child { text-align:left; white-space:normal; }
+  table.st th { color:var(--mute); font-weight:600; }
+  .stale { color:var(--mute); }
+  .fcp { margin:6px 0; } .fcp b { display:block; }
+  #view { position:relative; flex:1; min-height:420px; }
+  #map { width:100%; height:100%; }
+  #busy { position:absolute; top:12px; right:12px; background:var(--panel); border:1px solid var(--line); padding:5px 10px; border-radius:6px; font-size:12.5px; display:none; }
+  #readout { position:absolute; left:12px; bottom:12px; background:var(--panel); border:1px solid var(--line); padding:8px 10px; border-radius:6px; font-size:12.5px; min-width:200px; opacity:.95; }
+  #legend { position:absolute; right:12px; bottom:12px; background:var(--panel); border:1px solid var(--line); padding:8px 10px; border-radius:6px; font-size:12px; max-width:260px; opacity:.95; }
+  .lg { display:flex; gap:6px; align-items:center; margin:2px 0; }
+  .note { font-size:12px; color:var(--mute); }
+  #timeline { height:210px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Presidential Ravines wind loading</h1>
+  <span id="status" class="status">Loading…</span>
+</header>
+<main>
+<aside>
+  <div class="sec"><h2>Ravine</h2><div class="seg" id="ravines"></div></div>
+
+  <div class="sec"><h2>Time window</h2>
+    <div class="seg" id="windows"></div>
+    <details id="customBox"><summary>Custom dates</summary>
+      <div class="row"><span class="note" style="width:38px">From</span><input type="datetime-local" id="cStart"></div>
+      <div class="row"><span class="note" style="width:38px">To</span><input type="datetime-local" id="cEnd"></div>
+      <div class="row"><button id="cApply">Show this range</button></div>
+    </details>
+  </div>
+
+  <div class="sec"><h2>Loading events</h2>
+    <div id="events"></div>
+    <details><summary>How events are found</summary>
+      <p class="note">An hour counts as a loading hour when there's snow available to move and the summit wind is above the threshold. Snow is "available" if KMWN reported snow, snow grains or ice pellets within the snow memory window, or reported blowing or drifting snow that hour, with temps at or below 34°F. Loading hours are grouped into events. A new event starts after a 6-hour lull or when the wind swings more than 50° and stays there.</p>
+      <div class="row"><span class="note" style="width:120px">Snow memory</span><input type="range" id="mem" min="6" max="72" step="6" value="24"><span id="memV" class="note">24 h</span></div>
+      <div class="row"><span class="note" style="width:120px">Wind threshold</span><input type="range" id="thr" min="8" max="30" step="1" value="15"><span id="thrV" class="note">15 kt</span></div>
+      <label class="ck"><input type="checkbox" id="ignoreSnow"> Ignore snow, show wind-only loading</label>
+    </details>
+  </div>
+
+  <div class="sec"><h2>Map</h2>
+    <div class="seg" id="views"></div>
+    <label class="ck"><input type="checkbox" id="lines" checked> Drift lines (rollovers, gully walls, crests)</label>
+    <div class="row"><button id="cam3d">3D view</button><button id="camTop">Top view</button></div>
+  </div>
+
+  <div class="sec"><h2>Summit wind (KMWN)</h2><div id="timeline"></div>
+    <p class="note">Dots: wind direction each hour, colored by event, sized by speed. Grey line: speed. Blue bands: snow reported.</p>
+  </div>
+
+  <p class="note">Terrain: USGS 1 m lidar (2016), shown at 5 m. Wind: Mount Washington Observatory's summit obs (KMWN) via Iowa Environmental Mesonet. Summit wind is not ravine wind; terrain steers flow. This is a terrain-understanding tool. It is not a forecast and never a go/no-go input. MWAC's forecast and your own pits make that call.</p>
+</aside>
+
+<div id="right">
+<section id="cond">
+  <div class="cards">
+    <div class="card" id="cNow"></div>
+    <div class="card" id="cSnow"></div>
+    <div class="card" id="cHead"></div>
+    <div class="card" id="cFc"></div>
+  </div>
+  <details id="condMore"><summary>Full forecast and all mesonet stations</summary><div class="inner"><div id="fcFull"></div><div id="stTable"></div></div></details>
+</section>
+<section id="view">
+  <div id="map"></div>
+  <div id="busy">Computing…</div>
+  <div id="readout" class="note">Hover the terrain for slope, aspect and loading.</div>
+  <div id="legend"></div>
+</section>
+</div>
+</main>
+
+<script>
+const COLORS = ["#f59e0b", "#7c3aed", "#0891b2", "#db2777", "#65a30d", "#2563eb", "#a16207", "#0d9488"];
+const OVERLAP = [220, 38, 38];
+const TZ = "America/New_York";
+const WINDOWS = [[24,"24h"],[36,"36h"],[48,"48h"],[72,"72h"],[96,"4d"],[168,"7d"]];
+const VIEWS = [["events","Events"],["combined","Combined"],["slope","Slope angle"]];
+
+const S = {
+  obs: Core.parseCsv(window.SNAPSHOT_CSV), live: false, liveNote: "", ravine: "tuck",
+  windowH: 72, custom: null, memoryH: 24, thr: 15, ignoreSnow: false, view: "events",
+  lines: true, disabled: new Set(), terrain: {}, mesh: {}, loadCache: {}, weather: null, top: false,
+};
+
+// ---------- helpers ----------
+const $ = id => document.getElementById(id);
+const hex = h => [1,3,5].map(k => parseInt(h.slice(k, k + 2), 16));
+const fmt = t => new Date(t).toLocaleString("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const fmtShort = t => new Date(t).toLocaleString("en-US", { timeZone: TZ, weekday: "short", hour: "numeric" });
+function busy(on) { $("busy").style.display = on ? "block" : "none"; }
+function nextFrame() { return new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); }
+
+function terrain(k) { return S.terrain[k] || (S.terrain[k] = Core.decodeTerrain(TERRAIN[k])); }
+
+function windowRange() {
+  if (S.custom) return S.custom;
+  const end = S.obs.length ? S.obs[S.obs.length - 1].t : Date.now();
+  return { start: end - S.windowH * 3600e3, end };
+}
+
+// ---------- live data via the viewer's Firecrawl connector ----------
+function iemUrl(start, end) {
+  const a = new Date(start), b = new Date(end + 86400e3);
+  const p = d => `year${d[0]}=${d[1].getUTCFullYear()}&month${d[0]}=${d[1].getUTCMonth() + 1}&day${d[0]}=${d[1].getUTCDate()}`;
+  return "https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?station=MWN&data=tmpf&data=drct&data=sknt&data=wxcodes&" +
+    p([1, a]) + "&" + p([2, b]) + "&tz=Etc/UTC&format=onlycomma&missing=M&trace=T&report_type=3&report_type=4";
+}
+function findCsv(x) {
+  if (typeof x === "string") { const i = x.indexOf("station,valid"); return i >= 0 ? x.slice(i) : null; }
+  if (x && typeof x === "object") for (const v of Object.values(x)) { const r = findCsv(v); if (r) return r; }
+  return null;
+}
+let mcp = null, retried = false;
+async function pullLive(start, end, gesture) {
+  if (!mcp) return;
+  setStatus(`Pulling KMWN obs…`, false);
+  try {
+    const res = await mcp.callTool("Firecrawl", "firecrawl_scrape", {
+      url: iemUrl(start, end), formats: ["rawHtml"], maxAge: 0,
+      objective: "Pull Mount Washington summit hourly wind and snow observations for a ravine wind-loading map."
+    }, { cache: { staleTime: 15 * 60e3, gcTime: 6 * 3600e3 } });
+    const csv = findCsv(res.payload) || findCsv(res.content);
+    if (!csv) throw { code: "tool_error", message: "No observation table in the response." };
+    const fresh = Core.parseCsv(csv);
+    const map = new Map(S.obs.map(o => [o.t, o])); fresh.forEach(o => map.set(o.t, o));
+    S.obs = [...map.values()].sort((a, b) => a.t - b.t);
+    S.live = true; S.liveNote = "";
+    setStatus(`Live · KMWN obs through ${fmt(S.obs[S.obs.length - 1].t)}`, true);
+    recompute();
+  } catch (e) {
+    const code = e && e.code;
+    if (e && e.retryable && !retried) { retried = true; setTimeout(() => pullLive(start, end), (e.retryAfterMs || 2000) + Math.random() * 1500); return; }
+    const msg = {
+      server_not_connected: "Add the Firecrawl connector in claude.ai Settings → Connectors for live data.",
+      needs_reauth: "Reconnect Firecrawl in claude.ai Settings → Connectors for live data.",
+      approval_required: "Live data needs your OK to use Firecrawl.",
+      not_in_manifest: "Firecrawl is turned off for this page.",
+      selection_required: "Pick which Firecrawl connector to use when claude.ai asks.",
+      blocked_by_policy: "Your org blocks Firecrawl for this page.",
+      tool_error: "Firecrawl couldn't fetch the obs: " + ((e && e.message) || "").slice(0, 120),
+    }[code] || `Live pull failed (${code || "unknown"}).`;
+    snapshotStatus(msg, code === "approval_required" || code === "server_unavailable" || code === "upstream_error" || code === "tool_error");
+  }
+}
+function setStatus(text, live) { const el = $("status"); el.className = "status" + (live ? " live" : ""); el.textContent = text; }
+function snapshotStatus(reason, canRetry) {
+  const el = $("status"); el.className = "status";
+  el.textContent = `Saved obs through ${fmt(S.obs[S.obs.length - 1].t)}. ${reason}`;
+  if (canRetry && mcp) {
+    const b = document.createElement("button"); b.textContent = "Load live data";
+    b.onclick = () => { retried = false; const r = windowRange(); pullLive(r.start - (S.memoryH + 24) * 3600e3, r.end); };
+    el.appendChild(b);
+  }
+}
+
+// ---------- terrain mesh ----------
+function buildMesh(T) {
+  const { nx, ny, res, z } = T, n = T.n;
+  const x = new Float32Array(n), y = new Float32Array(n);
+  for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++) { const i = r * nx + c; x[i] = c * res; y[i] = (ny - 1 - r) * res; }
+  const tri = (nx - 1) * (ny - 1) * 2, I = new Int32Array(tri), J = new Int32Array(tri), K = new Int32Array(tri);
+  let t = 0;
+  for (let r = 0; r < ny - 1; r++) for (let c = 0; c < nx - 1; c++) {
+    const a = r * nx + c, b = a + 1, d = a + nx, e = d + 1;
+    I[t] = a; J[t] = d; K[t] = b; t++;
+    I[t] = b; J[t] = d; K[t] = e; t++;
+  }
+  return { x, y, z, I, J, K };
+}
+
+function colors(T) {
+  const n = T.n, out = new Array(n), view = S.view;
+  const W = S.weather, evs = W.events.map((e, k) => ({ e, k })).filter(o => !S.disabled.has(o.k));
+  const loads = evs.map(o => getLoad(T, o.e, o.k));
+  const lines = S.lines && view !== "slope" ? evs.map(o => getLines(T, o.e, o.k)) : [];
+  const cols = evs.map(o => hex(COLORS[o.k % COLORS.length]));
+  const maxW = Math.max(1e-9, ...evs.map(o => o.e.wsum));
+  const rel = evs.map(o => Math.max(0.35, Math.sqrt(o.e.wsum / maxW))); // small events show fainter
+  for (let i = 0; i < n; i++) {
+    const g = 70 + 170 * T.shade[i];
+    let r = g, gg = g, b = g * 0.98, a = 0, cr = 0, cg = 0, cb = 0;
+    if (view === "slope") {
+      const s = T.slope[i];
+      const c = s >= 45 ? [126, 34, 206] : s >= 40 ? [220, 38, 38] : s >= 35 ? [234, 88, 12] : s >= 30 ? [234, 179, 8] : null;
+      if (c) { [cr, cg, cb] = c; a = 0.7; }
+    } else if (view === "combined") {
+      let tot = 0; loads.forEach(L => { tot += L.L[i] / L.p99; });
+      if (tot > 0.3) {
+        const v = Math.min(1, (tot - 0.3) / 1.2);
+        cr = 255; cg = Math.round(220 - 190 * v); cb = Math.round(80 - 60 * v); a = 0.35 + 0.55 * v;
+      }
+    } else {
+      let best = -1, bestI = 0, s1 = -1, cross = false;
+      for (let k = 0; k < loads.length; k++) {
+        const v = loads[k].L[i] / loads[k].p99;
+        if (v > 0.55) {
+          if (s1 < 0) s1 = k;
+          else if (Core.angDiff(evs[k].e.dir, evs[s1].e.dir) > 40) cross = true;
+        }
+        if (v > 0.45 && v >= bestI * 0.8) { bestI = Math.max(v, bestI); best = k; } // later events win ties
+      }
+      if (cross) { [cr, cg, cb] = OVERLAP; a = 0.85; }
+      else if (best >= 0) { [cr, cg, cb] = cols[best]; a = (0.3 + 0.55 * Math.min(1, (bestI - 0.45) / 0.55)) * rel[best]; }
+    }
+    for (let k = 0; k < lines.length; k++) if (lines[k][i] && loads[k].L[i] / loads[k].p99 > 0.45) {
+      const c = view === "events" ? cols[k] : [120, 20, 20];
+      cr = c[0] * 0.55; cg = c[1] * 0.55; cb = c[2] * 0.55; a = 0.95 * (view === "events" ? rel[k] : 1); break;
+    }
+    r = r * (1 - a) + cr * a; gg = gg * (1 - a) + cg * a; b = b * (1 - a) + cb * a;
+    out[i] = `rgb(${r | 0},${gg | 0},${b | 0})`;
+  }
+  return out;
+}
+function evKey(e) { return `${S.ravine}|${e.hours.map(h => h.t + ":" + h.dir + ":" + h.w.toFixed(3)).join(",")}`; }
+function getLoad(T, e, k) {
+  const key = "L" + evKey(e);
+  if (!S.loadCache[key]) { const L = Core.eventLoad(T, e); S.loadCache[key] = { L, p99: Core.percentile(L, 0.99) || 1 }; }
+  return S.loadCache[key];
+}
+function getLines(T, e) {
+  const key = "D" + S.ravine + "|" + Math.round(e.dir / 10);
+  return S.loadCache[key] || (S.loadCache[key] = Core.driftLines(T, e));
+}
+
+let plotted = null;
+function camera() {
+  return S.top ? { eye: { x: 0, y: 0, z: 2.2 }, up: { x: 0, y: 1, z: 0 } } : { eye: { x: 1.55, y: -0.35, z: 0.95 }, up: { x: 0, y: 0, z: 1 } };
+}
+function drawMap() {
+  const T = terrain(S.ravine), M = S.mesh[S.ravine] || (S.mesh[S.ravine] = buildMesh(T));
+  const vc = colors(T);
+  const trace = { type: "mesh3d", x: M.x, y: M.y, z: M.z, i: M.I, j: M.J, k: M.K, vertexcolor: vc, flatshading: false,
+    lighting: { ambient: 0.9, diffuse: 0.25, specular: 0.02, roughness: 1, fresnel: 0 }, hoverinfo: "none" };
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const ax = { showgrid: false, zeroline: false, showticklabels: false, title: { text: "" }, showbackground: false, showspikes: false };
+  const layout = {
+    margin: { l: 0, r: 0, t: 0, b: 0 }, paper_bgcolor: "rgba(0,0,0,0)",
+    scene: { xaxis: ax, yaxis: ax, zaxis: { ...ax }, aspectmode: "data", camera: camera(), dragmode: "orbit",
+      annotations: [{ x: T.nx * T.res * 0.5, y: T.ny * T.res, z: Math.max(...sampleZ(T)) + 40, text: "N ↑", showarrow: false, font: { color: dark ? "#ddd" : "#333" } }] },
+    uirevision: S.ravine + (S.top ? "t" : "3"),
+  };
+  const traces = [trace], hs = COND.mes && COND.mes.find(x => x.id === "HEAD");
+  if (S.ravine === "tuck" && hs) {
+    // station position in this crop (UTM 316399 E, 4903337 N)
+    const c = Math.round((316399 - T.x0) / T.res), r = Math.round((T.y1 - 4903337) / T.res);
+    if (c >= 0 && c < T.nx && r >= 0 && r < T.ny) {
+      const zz = T.z[r * T.nx + c] + 25, w = hs.wind != null ? `${Core.compass(hs.dir || 0)} ${Math.round(hs.wind)} mph` : "no wind";
+      traces.push({ type: "scatter3d", mode: "markers+text", x: [c * T.res], y: [(T.ny - 1 - r) * T.res], z: [zz],
+        marker: { size: 5, color: "#111", line: { color: "#fff", width: 2 } },
+        text: [`Headwall stn ${hs.temp != null ? Math.round(hs.temp) + "°F" : ""} · ${w}`], textposition: "top center",
+        textfont: { size: 12, color: matchMedia("(prefers-color-scheme: dark)").matches ? "#fff" : "#111" }, hoverinfo: "skip" });
+    }
+  }
+  Plotly.react("map", traces, layout, { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["toImage"] });
+  if (plotted !== true) {
+    plotted = true;
+    $("map").on("plotly_hover", ev => {
+      const p = ev.points && ev.points[0]; if (!p) return;
+      const i = p.pointNumber, T2 = terrain(S.ravine);
+      const evs = S.weather.events.map((e, k) => ({ e, k })).filter(o => !S.disabled.has(o.k));
+      const parts = evs.map(o => { const L = getLoad(T2, o.e, o.k); const v = L.L[i] / L.p99; return `<span style="color:${COLORS[o.k % COLORS.length]}">■</span> ${Math.round(Math.min(v, 1.5) * 100)}`; });
+      $("readout").innerHTML = `<b>${Math.round(T2.z[i] * 3.281)} ft</b> · slope <b>${T2.slope[i].toFixed(0)}°</b> · faces <b>${Core.compass(T2.aspect[i])}</b> (${T2.aspect[i].toFixed(0)}°)` +
+        (parts.length ? `<br>Loading score by event: ${parts.join(" &nbsp;")}` : "");
+    });
+  }
+}
+function sampleZ(T) { const a = []; for (let i = 0; i < T.n; i += 97) a.push(T.z[i]); return a; }
+
+// ---------- UI ----------
+function drawEvents() {
+  const W = S.weather, box = $("events");
+  if (!W.events.length) {
+    box.innerHTML = `<div class="empty">No loading in this window. ${S.ignoreSnow ? "Wind stayed under the threshold." : "Either no recent snow or the wind stayed light, so nothing was moving. Try a longer window, or tick “Ignore snow” under How events are found."}</div>`;
+    return;
+  }
+  box.innerHTML = W.events.map((e, k) => `
+    <label class="ev"><input type="checkbox" data-k="${k}" ${S.disabled.has(k) ? "" : "checked"}>
+      <span class="chip" style="background:${COLORS[k % COLORS.length]}"></span>
+      <span><b>${Core.compass(e.dir)} ${Math.round(e.dir)}°</b> · avg ${Math.round(e.meanKt)} kt (${Math.round(e.meanKt * 1.151)} mph)
+      <div class="sub">${fmt(e.start)} → ${fmt(e.end)} · ${e.n} h loading${e.snowHours ? `, snowing ${e.snowHours} h` : ", no new snow, moving what was there"}</div></span>
+    </label>`).join("") + (W.events.length > 1 ? `<div class="lg" style="margin-top:8px"><span class="chip" style="background:rgb(${OVERLAP})"></span><span class="note">Red: loaded by two or more events from different directions (40°+ apart). Same-direction events just stack. Darker strokes are drift lines.</span></div>` : `<div class="note" style="margin-top:6px">Darker strokes are drift lines.</div>`);
+  box.querySelectorAll("input[data-k]").forEach(cb => cb.onchange = () => {
+    const k = +cb.dataset.k; cb.checked ? S.disabled.delete(k) : S.disabled.add(k); render();
+  });
+}
+function drawLegend() {
+  const L = $("legend");
+  if (S.view === "slope") L.innerHTML = [["#eab308","30–35°"],["#ea580c","35–40°"],["#dc2626","40–45°"],["#7e22ce","45°+"]].map(([c,t]) => `<div class="lg"><span class="chip" style="background:${c}"></span>${t}</div>`).join("");
+  else if (S.view === "combined") L.innerHTML = `<div class="lg"><span class="chip" style="background:#ffd250"></span>light</div><div class="lg"><span class="chip" style="background:#ff2010"></span>heavy, all events summed</div>`;
+  else L.innerHTML = S.weather.events.length ? `<div class="note">Color = which event loaded it. Small, short events show fainter. Red = events from different directions loaded the same spot. Darker strokes = drift lines.</div>` : `<div class="note">Nothing loading in this window.</div>`;
+}
+function drawTimeline() {
+  const W = S.weather, hs = W.hours, dark = matchMedia("(prefers-color-scheme: dark)").matches, ink = dark ? "#ccc" : "#444";
+  const x = hs.map(h => new Date(h.t).toLocaleString("sv-SE", { timeZone: TZ }).replace(" ", "T"));
+  const col = hs.map(h => h.event >= 0 && !S.disabled.has(h.event) ? COLORS[h.event % COLORS.length] : (dark ? "#555" : "#c4c4c4"));
+  const shapes = hs.filter(h => h.snowing).map(h => {
+    const t0 = new Date(h.t - 30 * 60e3).toLocaleString("sv-SE", { timeZone: TZ }).replace(" ", "T");
+    const t1 = new Date(h.t + 30 * 60e3).toLocaleString("sv-SE", { timeZone: TZ }).replace(" ", "T");
+    return { type: "rect", xref: "x", yref: "paper", x0: t0, x1: t1, y0: 0, y1: 1, fillcolor: "rgba(96,165,250,0.18)", line: { width: 0 }, layer: "below" };
+  });
+  Plotly.react("timeline", [
+    { x, y: hs.map(h => h.kt), yaxis: "y2", type: "scatter", mode: "lines", line: { color: dark ? "#777" : "#9a9a9a", width: 1.5 }, name: "kt", hovertemplate: "%{y} kt<extra></extra>" },
+    { x, y: hs.map(h => h.dir), type: "scatter", mode: "markers", marker: { color: col, size: hs.map(h => 4 + (h.kt || 0) / 9) }, name: "dir",
+      customdata: hs.map(h => [Core.compass(h.dir || 0), h.kt, h.wx || "—", h.tmpf]),
+      hovertemplate: "%{customdata[0]} %{y}° · %{customdata[1]} kt · %{customdata[3]}°F<br>%{customdata[2]}<extra></extra>" },
+  ], {
+    margin: { l: 30, r: 46, t: 6, b: 28 }, showlegend: false, shapes, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    font: { size: 10.5, color: ink },
+    xaxis: { type: "date", showgrid: false },
+    yaxis: { range: [0, 360], tickvals: [0, 90, 180, 270, 360], ticktext: ["N", "E", "S", "W", "N"], gridcolor: dark ? "#333" : "#eee" },
+    yaxis2: { overlaying: "y", side: "right", rangemode: "tozero", showgrid: false, tickformat: "d", ticksuffix: " kt" },
+  }, { displayModeBar: false, responsive: true });
+}
+
+function recompute() {
+  const r = windowRange();
+  S.weather = Core.analyseWeather(S.obs, { start: r.start, end: r.end, memoryH: S.memoryH, thresholdKt: S.thr, ignoreSnow: S.ignoreSnow });
+  S.disabled = new Set([...S.disabled].filter(k => k < S.weather.events.length));
+  drawEvents(); drawTimeline(); render();
+}
+async function render() {
+  busy(true); await nextFrame();
+  try { drawMap(); drawLegend(); drawTimeline(); } finally { busy(false); }
+}
+
+function segButtons(id, items, cur, onPick) {
+  const el = $(id); el.innerHTML = "";
+  items.forEach(([v, label]) => {
+    const b = document.createElement("button"); b.textContent = label; b.className = v === cur() ? "on" : "";
+    b.onclick = () => { onPick(v); [...el.children].forEach(c => c.className = ""); b.className = "on"; };
+    el.appendChild(b);
+  });
+}
+function initUI() {
+  segButtons("ravines", Object.keys(TERRAIN).map(k => [k, TERRAIN[k].name]), () => S.ravine, v => { S.ravine = v; render(); });
+  segButtons("windows", WINDOWS, () => (S.custom ? null : S.windowH), v => { S.custom = null; S.windowH = v; S.disabled.clear(); recompute(); });
+  segButtons("views", VIEWS, () => S.view, v => { S.view = v; render(); });
+  $("lines").onchange = e => { S.lines = e.target.checked; render(); };
+  $("cam3d").onclick = () => { S.top = false; render(); };
+  $("camTop").onclick = () => { S.top = true; render(); };
+  const toLocalInput = t => new Date(t).toLocaleString("sv-SE", { timeZone: TZ }).slice(0, 16).replace(" ", "T");
+  const r = windowRange(); $("cStart").value = toLocalInput(r.start); $("cEnd").value = toLocalInput(r.end);
+  $("cApply").onclick = async () => {
+    // interpret inputs as Eastern time
+    const parse = v => { const guess = Date.parse(v + ":00Z"); const off = new Date(guess).toLocaleString("sv-SE", { timeZone: TZ }); return guess - (Date.parse(off.replace(" ", "T") + "Z") - guess); };
+    const start = parse($("cStart").value), end = parse($("cEnd").value);
+    if (!(end > start)) return;
+    S.custom = { start, end }; S.disabled.clear();
+    [...$("windows").children].forEach(c => c.className = "");
+    const have = S.obs.length && S.obs[0].t <= start - S.memoryH * 3600e3 && S.obs[S.obs.length - 1].t >= Math.min(end, Date.now() - 2 * 3600e3);
+    if (!have && mcp) { retried = false; await pullLive(start - (S.memoryH + 24) * 3600e3, end); }
+    else if (!have) snapshotStatus("That range is outside the saved obs and live data isn't available here.", false);
+    recompute();
+  };
+  const sl = (id, key, unit) => { $(id).oninput = e => { S[key] = +e.target.value; $(id + "V").textContent = e.target.value + unit; }; $(id).onchange = () => { S.disabled.clear(); recompute(); }; };
+  sl("mem", "memoryH", " h"); sl("thr", "thr", " kt");
+  $("ignoreSnow").onchange = e => { S.ignoreSnow = e.target.checked; S.disabled.clear(); recompute(); };
+}
+
+// ---------- conditions: MWOBS summit obs, forecast, mesonet, F-6 snowfall ----------
+const SNAP = window.CONDITIONS_SNAPSHOT || {};
+const COND = { cur: SNAP.cur, fc: SNAP.fc, mes: SNAP.mes, f6: { ...(SNAP.f6 || {}) }, live: {}, takenAt: SNAP.takenAt ? Date.parse(SNAP.takenAt) : null };
+const OBJ = "Pull Mount Washington Observatory summit conditions, forecast, mesonet and snowfall for a ravine conditions panel.";
+async function scrapeVia(url, fmt, extra, staleMin) {
+  const res = await mcp.callTool("Firecrawl", "firecrawl_scrape", { url, formats: [fmt], maxAge: 0, objective: OBJ, ...extra },
+    { cache: { staleTime: staleMin * 60e3, gcTime: Math.max(staleMin * 60e3, 3600e3) } });
+  const txt = Cond.field(res.payload, fmt) || Cond.field(res, fmt);
+  if (!txt) throw { code: "tool_error", message: "empty page" };
+  return { txt, at: res.cache ? res.cache.storedAt : Date.now() };
+}
+const ym = (y, m) => `${y}-${String(m).padStart(2, "0")}`;
+async function loadConditions() {
+  if (!mcp) return;
+  const now = new Date(), jobs = [];
+  jobs.push(scrapeVia(Cond.URLS.current, "markdown", { waitFor: 4000 }, 10).then(r => { const c = Cond.parseCurrent(r.txt); if (c.temp != null || c.windMph != null) { COND.cur = c; COND.live.cur = r.at; } }));
+  jobs.push(scrapeVia(Cond.URLS.forecast, "markdown", { onlyMainContent: true }, 60).then(r => { const f = Cond.parseForecast(r.txt); if (f) { COND.fc = f; COND.live.fc = r.at; } }));
+  jobs.push(scrapeVia(Cond.URLS.mesonet, "rawHtml", {}, 10).then(r => { COND.mes = Cond.parseMesonet(r.txt); COND.live.mes = r.at; }));
+  const months = Cond.seasonMonths(now).map(([y, m]) => [y, m, true]).concat([[now.getUTCFullYear(), now.getUTCMonth() + 1, false]]);
+  for (const [y, m, done] of months) {
+    const key = ym(y, m), prev = (y === now.getUTCFullYear() && m === now.getUTCMonth()) || (m === 12 && now.getUTCMonth() === 0);
+    if (done && !prev && COND.f6[key] && COND.f6[key].total != null) continue; // finished months don't change
+    jobs.push(scrapeVia(Cond.URLS.f6(y, m), "markdown", { parsers: ["pdf"] }, done ? (prev ? 360 : 7 * 1440) : 180)
+      .then(r => { const f = Cond.parseF6(r.txt); if (f.days.length || f.total != null) COND.f6[key] = f; }).catch(() => {}));
+  }
+  await Promise.allSettled(jobs);
+  renderConditions(); if (S.ravine === "tuck") render();
+}
+function ago(t) {
+  if (!t) return ""; const m = Math.round((Date.now() - t) / 60e3);
+  return m < 2 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+}
+const f1 = v => v == null ? "—" : (Math.round(v * 10) / 10).toFixed(1);
+const r0 = v => v == null ? "—" : Math.round(v);
+function renderConditions() {
+  const c = COND.cur, live = !!COND.live.cur;
+  const srcNote = l => l ? "" : ` <span class="stale">(saved ${ago(COND.takenAt)})</span>`;
+  // summit now
+  $("cNow").innerHTML = c ? `<h3>Summit now <span>${c.time || ""}${srcNote(live)}</span></h3>
+    <div class="big">${r0(c.temp)}°F <small>wind chill ${r0(c.chill)}°</small></div>
+    <div class="kv"><span>Wind</span><b>${c.dirTxt || ""} ${r0(c.windMph)} mph, gust ${r0(c.gustMph)}</b></div>
+    <div class="kv"><span>24 h peak gust</span><b>${r0(c.peak24)} mph</b></div>
+    <div class="wxline">${cap(Cond.decodeWx(c.wx)) || "No weather reported"} · vis ${c.vis || "—"}</div>` : `<h3>Summit now</h3><div class="note">No data yet.</div>`;
+  // snow
+  const now = new Date(), curKey = ym(now.getUTCFullYear(), now.getUTCMonth() + 1);
+  let season = 0, missing = [];
+  for (const [y, m] of Cond.seasonMonths(now)) { const f = COND.f6[ym(y, m)]; if (f && f.total != null) season += f.total; else missing.push(ym(y, m)); }
+  const month = c && c.snowMonth != null ? c.snowMonth : (COND.f6[curKey] || {}).total;
+  if (month != null) season += month;
+  const days = [];
+  const prevKey = ym(now.getUTCMonth() === 0 ? now.getUTCFullYear() - 1 : now.getUTCFullYear(), now.getUTCMonth() === 0 ? 12 : now.getUTCMonth());
+  for (const k of [prevKey, curKey]) { const f = COND.f6[k]; if (f && f.days) f.days.forEach(d => days.push({ ...d, k })); }
+  const last7 = days.slice(-7), mx = Math.max(1, ...last7.map(d => d.snow || 0));
+  $("cSnow").innerHTML = `<h3>Summit snowfall <span>${srcNote(live)}</span></h3>
+    <div class="big">${f1(c && c.snow24)}" <small>last 24 h · ${c && c.precip24 != null ? c.precip24.toFixed(2) : "—"}" water</small></div>
+    <div class="kv"><span>This month</span><b>${f1(month)}"</b></div>
+    <div class="kv"><span>Season since Jul 1</span><b>${f1(season)}"${missing.length ? "*" : ""}</b></div>
+    ${last7.length ? `<div class="bars">${last7.map(d => `<div title="${d.k} day ${d.day}: ${d.snow}&quot;" style="height:${Math.round(100 * (d.snow || 0) / mx)}%"></div>`).join("")}</div>
+    <div class="barlbl">${last7.map(d => `<span>${d.day}</span>`).join("")}</div><div class="note">Daily snowfall, last ${last7.length} days on the F-6 sheet</div>` : ""}
+    ${missing.length ? `<div class="note">*Missing ${missing.join(", ")}</div>` : ""}`;
+  // headwall station
+  const h = COND.mes && COND.mes.find(x => x.id === "HEAD"), sm = COND.mes && COND.mes.find(x => x.id === "SUMT");
+  $("cHead").innerHTML = h ? `<h3>Tuckerman Headwall stn <span>${ago(h.updated)}${srcNote(!!COND.live.mes)}</span></h3>
+    <div class="big">${r0(h.temp)}°F <small>${Math.round(h.elevFt)} ft</small></div>
+    <div class="kv"><span>Wind</span><b>${h.wind != null ? `${Core.compass(h.dir || 0)} ${r0(h.wind)} mph, gust ${r0(h.gust)}` : "—"}</b></div>
+    <div class="kv"><span>Snowfall today (sensor)</span><b>${f1(h.dailySnow)}"</b></div>
+    <div class="kv"><span>Snow depth at sensor</span><b>${f1(h.snowDepth)}"</b></div>
+    ${sm && h.dir != null && sm.dir != null && Core.angDiff(h.dir, sm.dir) > 90 ? `<div class="note">Ravine wind is ${Math.round(Core.angDiff(h.dir, sm.dir))}° off the summit wind right now. Eddy flow in the bowl.</div>` : ""}` : `<h3>Tuckerman Headwall stn</h3><div class="note">No reading.</div>`;
+  // forecast
+  const fc = COND.fc, p = fc && fc.periods && fc.periods[0];
+  $("cFc").innerHTML = p ? `<h3>Higher Summits Forecast <span>${fc.updated || ""}${srcNote(!!COND.live.fc)}</span></h3>
+    <div><b>${p.name}:</b> ${p.text}</div>
+    <div class="kv"><span>Wind</span><b style="text-align:right">${p.Wind || "—"}</b></div>
+    <div class="kv"><span>${p.High ? "High" : "Low"}</span><b>${p.High || p.Low || "—"}</b></div>` : `<h3>Higher Summits Forecast</h3><div class="note">Not loaded.</div>`;
+  $("fcFull").innerHTML = fc ? `<p class="note">${(fc.author || "").replace(/--/, "·")} · updated ${fc.updated || "—"} · <a href="https://mountwashington.org/weather/higher-summits-forecast/">MWOBS page</a></p>
+    ${fc.summary.split(/\n\s*\n/).map(x => `<p>${x}</p>`).join("")}
+    ${fc.periods.map(q => `<div class="fcp"><b>${q.name}</b>${q.text}<br><span class="note">${["High", "Low", "Wind", "Wind Chill"].filter(k => q[k]).map(k => `${k}: ${q[k]}`).join(" · ")}</span></div>`).join("")}` : "";
+  // stations table, Mt Washington area first, highest first
+  if (COND.mes) {
+    const mwa = COND.mes.filter(x => x.lat >= 44.2 && x.lat <= 44.4 && x.lon >= -71.45 && x.lon <= -71.15).sort((a, b) => (b.elevFt || 0) - (a.elevFt || 0));
+    const rest = COND.mes.filter(x => !mwa.includes(x)).sort((a, b) => (b.elevFt || 0) - (a.elevFt || 0));
+    const row = x => `<tr class="${x.updated && Date.now() - x.updated > 2 * 3600e3 ? "stale" : ""}"><td>${x.name}</td><td>${r0(x.elevFt)}</td><td>${x.temp != null ? r0(x.temp) + "°" : "—"}</td><td>${x.wind != null ? `${Core.compass(x.dir || 0)} ${r0(x.wind)}` : "—"}</td><td>${x.gust != null ? r0(x.gust) : "—"}</td><td>${x.dailySnow != null ? f1(x.dailySnow) + '" snow' : x.precip != null ? f1(x.precip) + '"' : ""}</td><td>${x.updated ? ago(x.updated) : "offline"}</td></tr>`;
+    $("stTable").innerHTML = `<table class="st"><tr><th>Station</th><th>ft</th><th>Temp</th><th>Wind mph</th><th>Gust</th><th>Precip</th><th>Updated</th></tr>
+      <tr><td colspan="7" class="note" style="text-align:left">Mount Washington</td></tr>${mwa.map(row).join("")}
+      <tr><td colspan="7" class="note" style="text-align:left">Rest of the network</td></tr>${rest.map(row).join("")}</table>
+      <p class="note">Precip column is the station gauge's running total where it has one. Summit snowfall numbers come from the Observatory's manual obs, not these sensors.</p>`;
+  }
+}
+function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
+
+initUI();
+renderConditions();
+snapshotStatus("Checking for live data…", false);
+recompute();
+(async () => {
+  try { mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null; } catch (e) { mcp = null; }
+  if (!mcp) { snapshotStatus("Live data runs when this page is open in Claude with Firecrawl connected.", false); return; }
+  const now = Date.now();
+  pullLive(now - 10 * 86400e3, now);
+  loadConditions();
+  setInterval(() => { if (!document.hidden) loadConditions(); }, 15 * 60e3);
+})();
+</script>
+</body>
+</html>

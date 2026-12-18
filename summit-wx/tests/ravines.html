@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ravines test harness</title>
+<!-- Harness only: local Plotly copy if the CDN is unreachable (the real page uses cdn.plot.ly). -->
+<script>
+  (function () {
+    var th = new URLSearchParams(location.search).get("theme"); if (th) document.documentElement.setAttribute("data-theme", th);
+    var local = new URLSearchParams(location.search).get("plotly");
+    document.write('<script src="' + (local || "https://cdn.plot.ly/plotly-2.35.2.min.js") + '"><\/script>');
+  })();
+</script>
+<script src="../app/terrain.js"></script>
+<script src="../app/snapshot.js"></script>
+<script src="../app/core.js"></script>
+<script src="../app/ravines.js"></script>
+<style>
+  :root { --bg:#f6f5f2; --panel:#fff; --ink:#1c1c1c; --mute:#6b6b6b; --line:#e3e1dc; --acc:#1f3a5f; --warn:#b45309; }
+  html[data-theme="dark"] { --bg:#151515; --panel:#1f1f1f; --ink:#ececec; --mute:#a0a0a0; --line:#333; --acc:#8fb3e0; --warn:#f59e0b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:10px 16px; border-bottom:1px solid var(--line); background:var(--panel); font-weight:650; }
+</style>
+</head>
+<body>
+<header>Ravines module test</header>
+<div id="host"></div>
+<script>
+  const obs = Core.parseCsv(window.SNAPSHOT_CSV);
+  const last = obs[obs.length - 1].t, H = 3600e3;
+  // synthetic forecast, next 72 h from the last obs: NW 40-60 kt with snow for 18 h starting +10 h, then W 30 kt no snow
+  const forecast = [];
+  for (let h = 1; h <= 72; h++) {
+    const snow = h >= 10 && h < 28;
+    let dir, kt;
+    if (h < 28) { dir = 310 + 10 * Math.sin(h / 5); kt = 40 + 20 * (0.5 + 0.5 * Math.sin(h / 4)); }
+    else { dir = 270; kt = 30; }
+    if (h < 10) { dir = 300; kt = 22; }
+    forecast.push({ t: last + h * H, tmpf: 10, dir: Math.round(dir), kt: Math.round(kt), wx: snow ? "SN" : "", fc: true });
+  }
+  window.R = Ravines.mount(document.getElementById("host"), {
+    obs, forecast,
+    headwall: { temp: 18, wind: 32, dir: 120, gust: 45, updated: last },
+    summitDir: 310,
+    onPullRange: async () => {},
+  });
+  window.__ready = true;
+</script>
+</body>
+</html>

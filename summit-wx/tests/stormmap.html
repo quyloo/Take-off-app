@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StormMap test</title>
+<style>
+  :root { color-scheme: light; --bg:#f6f4ef; --fg:#1d2530; --card:#fff; --line:#d8dce0; }
+  html[data-theme="dark"] { color-scheme: dark; --bg:#0f1318; --fg:#e8edf2; --card:#171c22; --line:#2b333c; }
+  body { margin:0; font:14px system-ui,sans-serif; background:var(--bg); color:var(--fg); padding:10px; }
+  h2 { font-size:14px; margin:10px 0 4px; }
+  .bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0; }
+  button { font:inherit; padding:5px 10px; border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:6px; }
+  button.on { background:var(--fg); color:var(--bg); }
+  input[type=range] { flex:1; min-width:140px; }
+  .grid { display:grid; grid-template-columns:1fr; gap:10px; }
+  @media (min-width:900px) { .grid { grid-template-columns:1.35fr 1fr; } }
+  .map { position:relative; width:100%; height:62vw; max-height:460px; background:var(--card); border:1px solid var(--line); border-radius:8px; }
+  .local { height:80vw; max-height:460px; }
+  .read { font:12px ui-monospace,monospace; min-height:30px; }
+  .legend .smap-lg-txt { font-size:11px; opacity:.8 }
+  #time { font-weight:600; min-width:110px; }
+</style>
+</head>
+<body>
+<div class="bar" id="layers"></div>
+<div class="bar"><button id="play">Play</button><input type="range" id="sl" min="0" max="24" value="12"><span id="time"></span></div>
+<div class="grid">
+  <div><h2>Region</h2><div class="map" id="mapR"></div><div class="read" id="rdR"></div><div id="lgR"></div></div>
+  <div><h2>White Mountains</h2><div class="map local" id="mapL"></div><div class="read" id="rdL"></div><div id="lgL"></div></div>
+</div>
+<script src="../app/geo.js" onerror="void 0"></script>
+<script src="../app/stormmap.js"></script>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.get("theme")) document.documentElement.setAttribute("data-theme", q.get("theme"));
+
+  // ---------- geo (real if present, otherwise synthetic) ----------
+  var REAL = !!(window.GEO && window.GEO.region && q.get("synthgeo") !== "1");
+  function bumps(lon, lat) { // synthetic terrain, metres
+    var P = [[-71.30, 44.27, 1500, .12], [-71.65, 44.15, 700, .35], [-71.1, 44.5, 600, .25], [-72.5, 44.0, 900, .5], [-73.9, 44.1, 1000, .6], [-70.0, 45.7, 500, .8], [-69.3, 45.9, 600, .6], [-71.5, 44.55, 500, .3], [-71.9, 43.8, 400, .3]];
+    var z = 80;
+    P.forEach(function (b) { var dx = (lon - b[0]) * .72, dy = lat - b[1]; z += b[2] * Math.exp(-(dx * dx + dy * dy) / (2 * b[3] * b[3] * .1)); });
+    z += 60 * Math.sin(lon * 9) * Math.cos(lat * 11);
+    return Math.max(0, z);
+  }
+  function mkGeo(name, bb, nx, ny) {
+    var g = { west: bb[0], east: bb[1], south: bb[2], north: bb[3], nx: nx, ny: ny };
+    var a = new Int16Array(nx * ny);
+    for (var j = 0; j < ny; j++) for (var i = 0; i < nx; i++) {
+      var lon = g.west + i / (nx - 1) * (g.east - g.west), lat = g.north - j / (ny - 1) * (g.north - g.south);
+      a[j * nx + i] = bumps(lon, lat);
+    }
+    g.elev_arr = a;
+    var u8 = new Uint8Array(a.buffer), s = ""; for (var k = 0; k < u8.length; k++) s += String.fromCharCode(u8[k]);
+    g.elev_b64 = btoa(s);
+    var cosm = Math.cos((g.north + g.south) / 2 * Math.PI / 180);
+    g.imgW = Math.round(900 * 1); g.imgH = Math.round(900 * (g.north - g.south) / ((g.east - g.west) * cosm));
+    return g;
+  }
+  function relief(g, dark) {
+    var w = g.imgW, h = g.imgH, c = document.createElement("canvas"); c.width = w; c.height = h;
+    var x = c.getContext("2d"), id = x.createImageData(w, h);
+    function E(i, j) { var lon = g.west + i / w * (g.east - g.west), lat = g.north - j / h * (g.north - g.south); return bumps(lon, lat); }
+    var k = (g.east - g.west) > 3 ? 0.9 : 0.35;
+    for (var j = 0; j < h; j++) for (var i = 0; i < w; i++) {
+      var e = E(i, j), sh = (E(i - 1, j) - E(i + 1, j) + E(i, j + 1) - E(i, j - 1)) * k * 0.012;
+      var t = Math.min(1, e / 1500), base = dark ? [26 + 14 * t, 32 + 14 * t, 38 + 12 * t] : [226 - 28 * t, 228 - 26 * t, 222 - 34 * t];
+      var o = (j * w + i) * 4, f = 1 + sh * (dark ? 0.9 : 0.5);
+      id.data[o] = base[0] * f; id.data[o + 1] = base[1] * f; id.data[o + 2] = base[2] * f; id.data[o + 3] = 255;
+    }
+    x.putImageData(id, 0, 0);
+    return c.toDataURL("image/png");
+  }
+  var region, local, lines, places;
+  if (REAL) {
+    region = GEO.region; local = GEO.local; lines = GEO.lines; places = GEO.places;
+  } else {
+    region = mkGeo("r", [-76.5, -65.5, 42.0, 47.5], 110, 110);
+    local = mkGeo("l", [-71.80, -70.90, 43.95, 44.60], 90, 90);
+    lines = {
+      states: [[[-73.35, 45.0], [-71.5, 45.01], [-71.5, 45.3], [-70.8, 45.4]], [[-71.08, 42.0], [-71.08, 43.0], [-70.7, 43.1]], [[-72.5, 42.7], [-72.45, 45.0]], [[-67.8, 47.4], [-67.8, 45.9], [-67.4, 45.2]]],
+      coast: [[[-70.9, 42.0], [-70.6, 42.7], [-70.6, 43.2], [-70.0, 43.7], [-69.2, 43.9], [-68.2, 44.3], [-67.0, 44.8], [-65.5, 45.3]]],
+      lakes: [[[-73.4, 44.0], [-73.3, 45.0], [-73.2, 44.3], [-73.4, 44.0]], [[-71.3, 43.6], [-71.2, 43.65], [-71.3, 43.7], [-71.3, 43.6]]]
+    };
+    places = [
+      { name: "Mt Washington", lat: 44.2706, lon: -71.3033, kind: "peak", elev_ft: 6288, scale: "both" },
+      { name: "Mt Adams", lat: 44.32, lon: -71.29, kind: "peak", elev_ft: 5799, scale: "local" },
+      { name: "Mt Jefferson", lat: 44.30, lon: -71.32, kind: "peak", elev_ft: 5712, scale: "local" },
+      { name: "Mt Madison", lat: 44.328, lon: -71.277, kind: "peak", elev_ft: 5367, scale: "local" },
+      { name: "Mt Marcy", lat: 44.113, lon: -73.924, kind: "peak", elev_ft: 5344, scale: "region" },
+      { name: "Katahdin", lat: 45.904, lon: -68.921, kind: "peak", elev_ft: 5268, scale: "region" },
+      { name: "Burlington", lat: 44.476, lon: -73.212, kind: "town", scale: "region" },
+      { name: "Portland", lat: 43.66, lon: -70.255, kind: "town", scale: "region" },
+      { name: "Boston", lat: 42.36, lon: -71.06, kind: "town", scale: "region" },
+      { name: "Albany", lat: 42.65, lon: -73.75, kind: "town", scale: "region" },
+      { name: "Concord", lat: 43.2, lon: -71.54, kind: "town", scale: "region" },
+      { name: "North Conway", lat: 44.05, lon: -71.13, kind: "town", scale: "local" },
+      { name: "Gorham", lat: 44.39, lon: -71.17, kind: "town", scale: "local" },
+      { name: "Pinkham Notch", lat: 44.257, lon: -71.253, kind: "notch", scale: "local" },
+      { name: "Crawford Notch", lat: 44.218, lon: -71.411, kind: "notch", scale: "local" },
+      { name: "Tuckerman Ravine", lat: 44.2655, lon: -71.2865, kind: "ravine", scale: "local" },
+      { name: "KMWN", lat: 44.2706, lon: -71.3033, kind: "station", scale: "local" },
+      { name: "Hermit Lake", lat: 44.2597, lon: -71.2794, kind: "station", scale: "local" }
+    ];
+  }
+  var imgR = REAL ? ["../app/" + region.img, "../app/relief_region_dark.png"] : [relief(region, false), relief(region, true)];
+  var imgL = REAL ? ["../app/" + local.img, "../app/relief_local_dark.png"] : [relief(local, false), relief(local, true)];
+
+  // ---------- synthetic storm ----------
+  var NT = 25, STEP = 3, T0 = Date.UTC(2026, 11, 18, 12);
+  function track(ti) { var f = ti / (NT - 1); return { lon: -75.0 + f * 9.0, lat: 41.6 + f * 5.2 + 0.6 * Math.sin(f * 3) }; }
+  function mkGrid(bb, nx, ny, amp, tshift) {
+    var lons = [], lats = [], i, j, ti;
+    for (i = 0; i < nx; i++) lons.push(bb[0] + i * (bb[1] - bb[0]) / (nx - 1));
+    for (j = 0; j < ny; j++) lats.push(bb[3] - j * (bb[3] - bb[2]) / (ny - 1));
+    var F = { precip: 0, snow: 0, t850: 0, u850: 0, v850: 0, mslp: 0, t2m: 0, cloud: 0 }, n = NT * nx * ny;
+    for (var k in F) F[k] = new Float32Array(n);
+    var times = [];
+    for (ti = 0; ti < NT; ti++) {
+      times.push(T0 + ti * STEP * 3600e3);
+      var c = track(ti);
+      for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) {
+        var o = (ti * ny + j) * nx + i, rx = (lons[i] - c.lon) * 0.72, ry = lats[j] - c.lat, r2 = rx * rx + ry * ry;
+        var deep = 1 - 0.3 * Math.abs(ti / (NT - 1) - 0.5);
+        F.mslp[o] = 1016 - 32 * deep * Math.exp(-r2 / (2 * 3.2 * 3.2)) + 0.8 * Math.sin(lons[i] * 0.5 + ti * 0.1);
+        var fr = 11 * Math.exp(-r2 / (2 * 3.8 * 3.8)) + 0.001, rr = Math.sqrt(r2) + 0.4;
+        F.u850[o] = 6 + (-ry / rr) * fr * 1.0; F.v850[o] = 2 + (rx / rr) * fr * 1.0;
+        var warm = Math.exp(-(Math.pow(rx - 2.0, 2) / (2 * 2.6 * 2.6) + Math.pow(ry - 1.2, 2) / (2 * 1.3 * 1.3)));
+        var tail = Math.exp(-(Math.pow(rx + 1.2, 2) / (2 * 1.7 * 1.7) + Math.pow(ry - 1.8, 2) / (2 * 3.2 * 3.2)));
+        var wrap = Math.exp(-(Math.pow(rx - 0.2, 2) / (2 * 4 * 4) + Math.pow(ry + 1.2, 2) / (2 * 1.1 * 1.1))) * 0.4;
+        var p = amp * (4.5 * warm + 3.2 * tail + 1.5 * wrap) * (0.75 + 0.25 * Math.sin(lons[i] * 3 + lats[j] * 4)) * (0.6 + 0.4 * deep);
+        F.precip[o] = Math.max(0, p - 0.3) * STEP;
+        var t = (tshift || 0) + 0.5 + 0.9 * (-ry + rx * 0.6) - 0.5 * (lats[j] - 44) - 0.04 * ti;
+        F.t850[o] = t; F.t2m[o] = t + 2;
+        F.cloud[o] = Math.min(100, 25 + p * 28 + 40 * Math.exp(-r2 / 30) + 10 * Math.sin(lons[i] * 2));
+        F.snow[o] = F.precip[o] * (t < 0 ? 12 : 0) / 10;
+      }
+    }
+    return { times: times, lats: lats, lons: lons, nx: nx, ny: ny, stepH: STEP, fields: F };
+  }
+  var gridR = mkGrid([-76.5, -65.5, 42.0, 47.5], 23, 12, 1);
+  var gridL = mkGrid([-71.8, -70.9, 43.95, 44.6], 10, 7, 1.3, -2.5);
+  var lows = []; for (var t = 0; t < NT; t++) { var c = track(t); lows.push({ t: T0 + t * STEP * 3600e3, lat: c.lat, lon: c.lon, p: 984 + 10 * Math.abs(t / (NT - 1) - 0.5) }); }
+
+  // local orographic overlay: snow in cm per step, bigger on windward (west) high ground
+  var LN = 70, ovFrames = [];
+  for (var f = 0; f < NT; f++) {
+    var a = new Float32Array(LN * LN);
+    for (var j = 0; j < LN; j++) for (var i = 0; i < LN; i++) {
+      var lon = -71.8 + i / (LN - 1) * 0.9, lat = 44.6 - j / (LN - 1) * 0.65;
+      var e = bumps(lon, lat), base = gridL.fields.precip[(f * 7 + Math.min(6, Math.round(j / (LN - 1) * 6))) * 10 + Math.min(9, Math.round(i / (LN - 1) * 9))] * 0.18;
+      var t850 = gridL.fields.t850[(f * 7 + 3) * 10 + 5];
+      a[j * LN + i] = t850 < 0.5 ? Math.max(0, base * (0.5 + e / 700)) : 0;
+    }
+    ovFrames.push(a);
+  }
+
+  var elR = document.getElementById("mapR"), elL = document.getElementById("mapL");
+  var mR = StormMap.create(elR, { geo: region, imgLight: imgR[0], imgDark: imgR[1], places: places, lines: lines, kind: "region" });
+  var mL = StormMap.create(elL, { geo: local, imgLight: imgL[0], imgDark: imgL[1], places: places, lines: lines, kind: "local" });
+  mR.setGrid(gridR); mL.setGrid(gridL);
+  mR.setTrack(lows); mL.setTrack(lows);
+  mL.setField({ west: -71.8, east: -70.9, south: 43.95, north: 44.6, nx: LN, ny: LN, values: ovFrames, scale: "snow" });
+  mR.setMarkers([{ lat: 44.27, lon: -71.30, label: "Summit", kind: "you" }]);
+  window.mR = mR; window.mL = mL;
+
+  var sl = document.getElementById("sl"), tm = document.getElementById("time"), lay = document.getElementById("layers");
+  var fmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" });
+  function setAll(i) { mR.setFrame(i); mL.setFrame(i); }
+  function upd() { tm.textContent = fmt.format(new Date(mR.time)); sl.value = mR.frame; }
+  mR.onFrame(function (i) { mL.setFrame(i); upd(); });
+  sl.max = NT - 1; sl.oninput = function () { setAll(+sl.value); upd(); };
+  ["precip", "temp", "wind", "clouds", "none"].forEach(function (n) {
+    var b = document.createElement("button"); b.textContent = n; b.dataset.layer = n; if (n === "precip") b.className = "on";
+    b.onclick = function () { mR.setLayer(n); mL.setLayer(n); [].forEach.call(lay.children, function (x) { x.className = x === b ? "on" : ""; }); document.getElementById("lgR").innerHTML = mR.legendHTML(); document.getElementById("lgL").innerHTML = ""; };
+    lay.appendChild(b);
+  });
+  document.getElementById("lgR").innerHTML = mR.legendHTML();
+  var pb = document.getElementById("play"); pb.id = "play";
+  pb.onclick = function () { if (mR.playing) { mR.pause(); mL.pause(); pb.textContent = "Play"; } else { mR.play(500); pb.textContent = "Pause"; } };
+  function hv(id) { return function (h) { var e = document.getElementById(id); if (!h) { e.textContent = ""; return; } var v = h.values; e.textContent = h.lat.toFixed(2) + "," + h.lon.toFixed(2) + " " + (h.elev_m === null ? "" : h.elev_m + "m ") + (v.precipRate === null ? "" : v.precipRate.toFixed(2) + "mm/h " + v.type + " t850 " + v.t850.toFixed(1) + " wind " + v.wind.toFixed(1) + "m/s mslp " + (v.mslp ? v.mslp.toFixed(0) : "")); }; }
+  mR.onHover(hv("rdR")); mL.onHover(hv("rdL"));
+  setAll(+(q.get("frame") || 12)); upd();
+  var errs = []; window.addEventListener("error", function (e) { errs.push(e.message); }); window.__errs = errs;
+})();
+</script>
+</body>
+</html>

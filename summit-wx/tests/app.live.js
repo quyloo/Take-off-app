@@ -1,0 +1,50 @@
+// Simulates the Firecrawl connector (answers from wx_snapshot.json), sample and desktop install.
+const { chromium } = require("playwright");
+const fs = require("fs");
+const PLOTLY = "/tmp/claude-0/s/487763243206/scratchpad/plotly/package/plotly.min.js";
+const snap = JSON.parse(fs.readFileSync(__dirname + "/../app/wx_snapshot.json", "utf8"));
+(async () => {
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push("pageerror: " + e.message));
+  page.on("console", m => { if (m.type() === "error") errors.push("console: " + m.text()); });
+  await page.route("https://cdn.plot.ly/**", r => r.fulfill({ path: PLOTLY, contentType: "application/javascript" }));
+  await page.route("https://cdn.jsdelivr.net/**", r => r.fulfill({ body: "", contentType: "text/css" }));
+  await page.addInitScript(raw => {
+    const calls = [];
+    window.__calls = calls;
+    const pick = url => {
+      if (url.includes("ensemble")) return raw.ens;
+      if (url.includes("asos.py")) return raw.iem;
+      if (url.includes("map-layer")) return raw.mwac_layer;
+      if (url.includes("product?type=forecast")) return raw.mwac_fc;
+      if (url.includes("/products/types/AFD")) return raw.afd_list;
+      if (url.includes("/products/")) return raw.afd;
+      if (url.includes("open-meteo") && url.includes("hourly_3")) return raw.grid_region;
+      if (url.includes("open-meteo") && url.includes("forecast_hours")) return raw.grid_local;
+      if (url.includes("open-meteo") && url.includes("44.2597")) return raw.point_base;
+      if (url.includes("open-meteo")) return raw.point_summit;
+      if (url.includes("api.weather.gov") && url.includes("/forecast")) return raw.nws_fc;
+      if (url.includes("alerts")) return raw.alerts;
+      return null;
+    };
+    const mcp = { callTool: async (srv, tool, args) => { calls.push(args.url); const t = pick(args.url); if (t == null) throw { code: "tool_error", message: "no page" }; return { payload: { rawHtml: t } }; } };
+    const sample = Object.assign(async () => ({ text: "" }), { json: async () => ({ headline: "Snow Sunday into Monday, rain Wednesday", points: ["A.", "B.", "C."] }), limits: async () => ({}) });
+    const desktop = { install: { state: async () => "available", request: async () => "installed" } };
+    window.claude = { use: async n => (n === "mcp" ? mcp : n === "sample" ? sample : n === "desktop" ? desktop : null) };
+  }, snap.raw);
+  await page.goto("http://localhost:8765/index.html#now");
+  await page.waitForTimeout(5000);
+  console.log("status:", await page.textContent("#statusText"));
+  console.log("calls:", (await page.evaluate(() => window.__calls)).length);
+  console.log("install shown:", await page.isVisible("#instBtn"));
+  await page.click("#briefBtn");
+  await page.waitForTimeout(500);
+  console.log("brief:", (await page.textContent("#brief")).replace(/\s+/g, " ").slice(0, 160));
+  await page.goto("http://localhost:8765/index.html#about");
+  await page.waitForTimeout(4000);
+  console.log("errs:", await page.evaluate(() => [...document.querySelectorAll("#sources .tag.warn")].map(e => e.title)));
+  await browser.close();
+  console.log(errors.length ? "ERRORS:\n" + errors.join("\n") : "No console/page errors.");
+})();
